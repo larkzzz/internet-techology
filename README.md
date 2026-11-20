@@ -99,6 +99,8 @@ uvicorn app.main:app --reload
 
 ## Логирование
 
+TaskFlow использует стандартный модуль Python [`logging`](https://docs.python.org/3.12/howto/logging.html). [`logging.Logger`](https://docs.python.org/3.12/library/logging.html#logger-objects) — это объект из этого модуля, а не отдельная библиотека. `get_logger()` возвращает именованный логгер (`taskflow.api`, `taskflow.crud` и др.). В [`app/logging_config.py`](app/logging_config.py) общий логгер `taskflow` задаёт порог, `StreamHandler` отправляет записи в stdout, а форматтер оформляет их как текст или JSON.
+
 Логи пишутся в stdout (`docker compose logs -f api`) и настраиваются переменными окружения в `.env`:
 
 | Переменная | Значения | По умолчанию |
@@ -108,24 +110,42 @@ uvicorn app.main:app --reload
 
 Что пишется на каждом уровне:
 
-| Уровень | События |
-|---|---|
-| `DEBUG` | чтение записи, параметры фильтров списков, изменяемые поля в PATCH, успешный `/health` |
-| `INFO` | старт и остановка API, каждый HTTP-запрос (метод, путь, код, время), создание / изменение / удаление записей |
-| `WARNING` | запись не найдена (404), конфликт с БД (409), ошибка валидации (422) |
-| `ERROR` | необработанное исключение со стектрейсом; клиент получает `500 Internal server error` без подробностей |
-| `CRITICAL` | `/health` не может подключиться к базе (503) |
+| Уровень | Число | События |
+|---|---|---|
+| `DEBUG` | 10 | чтение записи, параметры фильтров списков, изменяемые поля в PATCH, успешный `/health` |
+| `INFO` | 20 | старт и остановка API, каждый HTTP-запрос (метод, путь, код, время), создание / изменение / удаление записей |
+| `WARNING` | 30 | запись не найдена (404), конфликт с БД (409), ошибка валидации (422) |
+| `ERROR` | 40 | необработанное исключение: `logger.exception()` пишет стектрейс, клиент получает `500` без подробностей |
+| `CRITICAL` | 50 | `/health` не может подключиться к базе (503) |
 
-Пароли и содержимое запросов в логи не попадают — только идентификаторы записей.
+`LOG_LEVEL` — минимальный уровень вывода: при `INFO` скрыт только `DEBUG`, при `DEBUG` видны все пять. `NOTSET` (0) у дочерних логгеров означает наследование порога, а не отдельную серьёзность события.
 
-Пример с `LOG_LEVEL=DEBUG`:
+Обычный HTTP-лог не записывает тело запроса или строку параметров. Стектрейсы могут содержать детали исключений: не публикуйте их без проверки.
+
+### Как показать все пять уровней
+
+Запустите из корня проекта (на Windows можно заменить `python` на `py`). Команда использует форматтер TaskFlow, но не запускает API и не требует базы данных или Docker:
+
+```bash
+python -c "from app.logging_config import get_logger, setup_logging
+setup_logging('DEBUG')
+logger = get_logger('demo')
+logger.debug('Detailed diagnostics')
+logger.info('Operation completed')
+logger.warning('Resource not found')
+logger.error('Operation failed')
+logger.critical('Database unavailable')"
+```
 
 ```text
-2026-11-06 18:12:00,486 INFO     taskflow.crud: Created Project id=2
-2026-11-06 18:12:00,488 INFO     taskflow.api: POST /v1/projects -> 201 (39.1 ms)
-2026-11-06 18:12:00,505 WARNING  taskflow.crud: Task id=9999 not found
-2026-11-06 18:12:00,518 DEBUG    taskflow.api: Health check passed
+2026-11-06 18:12:00,486 DEBUG    taskflow.demo: Detailed diagnostics
+2026-11-06 18:12:00,486 INFO     taskflow.demo: Operation completed
+2026-11-06 18:12:00,486 WARNING  taskflow.demo: Resource not found
+2026-11-06 18:12:00,486 ERROR    taskflow.demo: Operation failed
+2026-11-06 18:12:00,486 CRITICAL taskflow.demo: Database unavailable
 ```
+
+Для просмотра реальных событий задайте `LOG_LEVEL=DEBUG` в `.env`, примените настройку командой `docker compose up -d api` и откройте `docker compose logs -f api`. Запрос к `/health` при доступной БД даст `DEBUG` и `INFO`, а запрос за несуществующей задачей — `WARNING`. Сценарии `ERROR` и `CRITICAL` имитируются в [интеграционных тестах](tests/integration/test_logging.py).
 
 ## CI
 

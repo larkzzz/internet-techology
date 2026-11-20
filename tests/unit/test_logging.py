@@ -51,24 +51,18 @@ class TestSetupLogging:
         line = capsys.readouterr().out.strip()
         assert line.endswith("INFO     taskflow.test: hello world")
 
-    def test_level_filters_messages(self, capsys):
-        setup_logging("WARNING", "text")
+    @pytest.mark.parametrize(
+        ("threshold", "first_visible"),
+        [("DEBUG", 0), ("INFO", 1), ("WARNING", 2), ("ERROR", 3), ("CRITICAL", 4)],
+    )
+    def test_level_filters_messages(self, capsys, threshold, first_visible):
+        setup_logging(threshold, "json")
         log = get_logger("test")
-        log.debug("debug message")
-        log.info("info message")
-        log.warning("warning message")
-        log.error("error message")
-        log.critical("critical message")
-        out = capsys.readouterr().out
-        assert "debug message" not in out
-        assert "info message" not in out
-        for level in ("warning", "error", "critical"):
-            assert f"{level} message" in out
-
-    def test_debug_level_shows_everything(self, capsys):
-        setup_logging("DEBUG", "text")
-        get_logger("test").debug("debug message")
-        assert "DEBUG" in capsys.readouterr().out
+        levels = (logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR, logging.CRITICAL)
+        for level in levels:
+            log.log(level, "test message")
+        emitted = [json.loads(line)["level"] for line in capsys.readouterr().out.splitlines()]
+        assert emitted == [logging.getLevelName(level) for level in levels[first_visible:]]
 
     def test_json_format(self, capsys):
         setup_logging("DEBUG", "json")
